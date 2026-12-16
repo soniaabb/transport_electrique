@@ -7,7 +7,7 @@ et on les relie à la météo (Météo-France).
 
 ```bash
 docker compose up -d --build
-docker compose logs -f init        # suit le téléchargement (attendre « Terminé »)
+docker compose logs -f init        
 ```
 
 | Service | Adresse |
