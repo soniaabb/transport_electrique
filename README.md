@@ -22,7 +22,7 @@ Tout arrêter : `docker compose down`. Tout effacer, données comprises : `docke
 ## Architecture
 
 ```
-ODRÉ (RTE) + Météo-France ──► init.sh ──► volume « donnees » ──► HDFS /raw
+ODRÉ (RTE) + Météo-France ──► init.sh ──► volume « données » ──► HDFS /raw
 API éCO2mix temps réel    ──► producteur.py ──► Kafka
 HDFS + Kafka ──► Spark (batch et streaming) ──► tableau de bord
 ```
