@@ -52,6 +52,9 @@ Toutes les sources sont ouvertes, sans clé d'API. Les données RTE viennent d'O
 
 Les fichiers sont copiés **tels que téléchargés** (les fichiers météo restent en `.gz`, Spark les lit directement).
 
+**Taille mesurée** : 918 Mo dans HDFS. Une fois décompressée, la météo fait 3,8 Go (11,4 millions de lignes),
+soit environ **4,3 Go** de données en tout avec éCO2mix (550 Mo).
+
 ### Colonnes utiles
 
 **éCO2mix** (séparateur `;`)
