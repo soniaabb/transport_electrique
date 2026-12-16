@@ -14,6 +14,8 @@ x-spark: &spark                              # réglages communs aux conteneurs 
   pull_policy: build
   volumes:
     - ./:/home/jovyan/projet                 # le code du projet, au même chemin partout
+  healthcheck:
+    disable: true                            # le test de l'image vérifie Jupyter, qui ne tourne que dans « jupyter »
 
 services:
 
@@ -90,7 +92,8 @@ services:
     depends_on:
       - spark-master
     command: ["/usr/local/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
-              "spark://spark-master:7077", "--cores", "2", "--memory", "4G"]
+              "spark://spark-master:7077", "--cores", "2", "--memory", "4G",
+              "--work-dir", "/tmp/spark-work"]      # dossier où le worker a le droit d'écrire
 
   jupyter:                                   # pour Sonia : lance les jobs Spark
     <<: *spark
