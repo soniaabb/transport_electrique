@@ -35,8 +35,7 @@ HDFS + Kafka ──► Spark (batch et streaming) ──► tableau de bord
 
 ## Les données (ingestion)
 
-Toutes les sources sont ouvertes, sans clé d'API. Les données RTE viennent d'ODRÉ
-(le portail open data des réseaux d'énergie) : ce sont les mêmes que sur data.rte-france.com, sans compte à créer.
+
 
 | Fichier dans HDFS | Source | Contenu |
 |-------------------|--------|---------|
