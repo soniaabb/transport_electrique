@@ -1,0 +1,7 @@
+# Curseur du producteur (propre à chaque machine)
+ingestion/curseurs.json
+# Python et Jupyter
+__pycache__/
+.ipynb_checkpoints/
+# Le sujet du prof
+*.pdf
