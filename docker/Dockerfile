@@ -1,5 +1,4 @@
-# Image commune : notebook (driver Spark), spark-master, spark-worker, streaming, dashboard.
-# Même Spark et même Python partout ; kafka-python et le connecteur Kafka déjà installés.
+
 FROM jupyter/pyspark-notebook:latest
 
 RUN pip install --no-cache-dir kafka-python==2.3.3 requests hdfs==2.7.3 \
@@ -15,6 +14,6 @@ RUN VERSIONS=$(ls "${SPARK_HOME}/jars" | sed -n 's/^spark-core_\([0-9.]*\)-\([0-
  && cat "${SPARK_HOME}/conf/spark-defaults.conf"
 USER ${NB_UID}
 
-# Téléchargement du connecteur à la construction, pas à chaque session
+
 RUN export PYTHONPATH="${SPARK_HOME}/python:$(ls ${SPARK_HOME}/python/lib/py4j-*-src.zip)" \
  && python -c "from pyspark.sql import SparkSession; SparkSession.builder.master('local[1]').getOrCreate().stop()"
