@@ -6,6 +6,7 @@
 #   HDFS          http://localhost:9870
 #   Spark         http://localhost:8080
 #   Jupyter       http://localhost:8888
+#   Tableau de bord http://localhost:8501
 #   Kafka         kafka:9092 depuis les conteneurs, localhost:9094 depuis le PC
 
 x-spark: &spark                              # réglages communs aux conteneurs Python/Spark
@@ -92,8 +93,32 @@ services:
     depends_on:
       - spark-master
     command: ["/usr/local/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
-              "spark://spark-master:7077", "--cores", "2", "--memory", "4G",
+              "spark://spark-master:7077", "--cores", "3", "--memory", "4G",   # 1 cœur streaming + 2 batch
               "--work-dir", "/tmp/spark-work"]      # dossier où le worker a le droit d'écrire
+
+  streaming:                                 # job Spark temps réel : Kafka -> Spark -> HDFS /streaming
+    <<: *spark
+    hostname: streaming
+    depends_on:
+      - spark-master
+      - spark-worker
+      - kafka
+      - namenode
+    restart: unless-stopped                  # redémarre si Kafka ou HDFS n'étaient pas encore prêts
+    working_dir: /home/jovyan/projet/traitement
+    command: ["spark-submit", "/home/jovyan/projet/traitement/03_streaming.py"]
+
+  # ---------- Visualisation ----------
+  dashboard:                                 # tableau de bord Streamlit, lit les résultats Spark dans HDFS
+    <<: *spark
+    hostname: dashboard
+    depends_on:
+      - namenode
+    ports:
+      - "8501:8501"
+    working_dir: /home/jovyan/projet/dashboard
+    command: ["streamlit", "run", "/home/jovyan/projet/dashboard/app.py",
+              "--server.address=0.0.0.0", "--server.port=8501", "--browser.gatherUsageStats=false"]
 
   jupyter:                                   # pour Sonia : lance les jobs Spark
     <<: *spark

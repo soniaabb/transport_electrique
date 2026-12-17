@@ -6,32 +6,42 @@ et on les relie à la météo (Météo-France).
 ## Démarrer
 
 ```bash
+# 1. Tout démarrer (la 1re fois : construction de l'image)
 docker compose up -d --build
-docker compose logs -f init        
+
+# 2. Attendre la fin de l'ingestion (le message « Terminé »)
+docker compose logs -f init
+
+# 3. Lancer les traitements Spark batch (/raw -> /silver -> /gold), quelques minutes
+docker compose exec jupyter bash /home/jovyan/projet/traitement/lancer_batch.sh
+
+# 4. Ouvrir le tableau de bord : http://localhost:8501
 ```
 
-| Service | Adresse |
-|---------|---------|
-| HDFS    | http://localhost:9870 |
-| Spark   | http://localhost:8080 |
-| Jupyter | http://localhost:8888 |
-| Kafka   | `kafka:9092` (conteneurs), `localhost:9094` (PC) |
+Le temps réel démarre tout seul : le service `producteur` remplit Kafka, le service `streaming`
+(Spark Structured Streaming) lit Kafka et écrit dans HDFS. Suivre : `docker compose logs -f producteur streaming`.
 
-Tout arrêter : `docker compose down`. Tout effacer, données comprises : `docker compose down -v`.
 
 ## Architecture
 
 ```
-ODRÉ (RTE) + Météo-France ──► init.sh ──► volume « données » ──► HDFS /raw
-API éCO2mix temps réel    ──► producteur.py ──► Kafka
-HDFS + Kafka ──► Spark (batch et streaming) ──► tableau de bord
+                         BATCH
+ODRÉ (RTE) + Météo-France ──► init.sh ──► HDFS /raw ──► Spark 01_nettoyage ──► HDFS /silver ──► Spark 02_agregats ──► HDFS /gold ─┐
+                                          (bruts)                              (Parquet propre)                      (agrégats)    │
+                         TEMPS RÉEL                                                                                                 ├─► Streamlit
+API éCO2mix temps réel ──► producteur.py ──► Kafka (2 topics) ──► Spark 03_streaming ──► HDFS /streaming ─────────────────────────┘    :8501
 ```
+
+Les données suivent l'architecture **médaillon** : bronze (`/raw`, fichiers bruts intouchés),
+argent (`/silver`, nettoyé et typé), or (`/gold`, petites tables prêtes à afficher).
+C'est une architecture **Lambda** : une branche batch sur l'historique, une branche temps réel sur les nouvelles mesures,
+réunies dans le tableau de bord.
 
 | Dossier | Contenu | Qui |
 |---------|---------|-----|
 | `ingestion/` | `init.sh`, `regions.csv`, `producteur.py` | Adjakim |
-| `traitement/` | jobs Spark | Sonia |
-| `dashboard/` | tableau de bord | Sonia |
+| `traitement/` | `01_nettoyage.py`, `02_agregats.py` (batch), `03_streaming.py` (temps réel), `lancer_batch.sh` | Sonia |
+| `dashboard/` | `app.py` (Streamlit), `donnees.py` (lecture HDFS) | Sonia |
 
 ## Les données (ingestion)
 
@@ -61,7 +71,7 @@ soit environ **4,3 Go** de données en tout avec éCO2mix (550 Mo).
 - `code_insee_region`, `libelle_region` (régional seulement)
 - `consommation` : en MW
 - filières de production en MW : `nucleaire`, `eolien`, `solaire`, `hydraulique`, `thermique` (régional) ou `gaz`, `charbon`, `fioul` (national), `bioenergies`
-- national seulement : `prevision_j`, `prevision_j1` (MW), `taux_co2` (g/kWh), `ech_comm_angleterre`, `ech_comm_espagne`, `ech_comm_italie`, `ech_comm_suisse`, `ech_comm_allemagne_belgique` (MW, positif = export)
+- national seulement : `prevision_j`, `prevision_j1` (MW), `taux_co2` (g/kWh), `ech_comm_angleterre`, `ech_comm_espagne`, `ech_comm_italie`, `ech_comm_suisse`, `ech_comm_allemagne_belgique` (MW, **négatif = la France exporte**)
 
 **Météo-France** (séparateur `;`)
 - `NUM_POSTE` : numéro de la station (les 2 premiers chiffres = le département)
@@ -86,14 +96,52 @@ Au premier lancement, il envoie les dernières 24 heures.
 
 Les messages ont les mêmes colonnes que les fichiers CSV du même jeu.
 
-## Choix techniques
 
-| Outil | Pourquoi |
-|-------|----------|
-| HDFS | Demandé. Garde les fichiers bruts, répartis en blocs. Un seul datanode, donc une copie par bloc (`dfs_replication=1`). |
-| Spark | Demandé. Traite plusieurs Go en parallèle, en batch et en streaming. |
-| Kafka | Demandé pour le temps réel. Garde les messages même si Spark redémarre. |
-| `init.sh` dans Docker | Une commande récupère tout. Il ne retélécharge pas un fichier déjà présent. |
-| Pas de YARN | Spark utilise son propre gestionnaire. Moins de services, moins de mémoire. |
-| ODRÉ plutôt que l'API RTE | Mêmes données officielles de RTE, sans compte ni clé. |
-| Météo 2020-2026, 12 départements | Plus de 2 Go avec la météo, tout en restant rapide à traiter. |
+
+## Les traitements (Spark)
+
+### Batch
+
+| Job | Lit | Écrit | Ce qu'il fait |
+|-----|-----|-------|---------------|
+| `01_nettoyage.py` | `/raw` | `/silver/eco2mix_regional`, `eco2mix_national`, `meteo_horaire`, `ecowatt` | Réunit fichiers définitifs et temps réel, convertit les dates (UTC), type les nombres, retire lignes vides et doublons. Lit les `.csv.gz` météo, écarte les valeurs aberrantes, fait la moyenne horaire par département et la rattache à la région. Ecowatt : pire signal du jour. |
+| `02_agregats.py` | `/silver` | `/gold/*` (12 tables) | Jointure éCO2mix ↔ météo à l'heure, puis agrégats : voir ci-dessous. |
+
+| Table `/gold` | Question |
+|---------------|----------|
+| `conso_journaliere_region` | Consommation, production et météo, par région et par jour |
+| `conso_journaliere_national` | France par jour : consommation, prévision, CO2, filières, échanges, température moyenne |
+| `thermosensibilite`, `gradient_chauffage` | Combien de MW de plus par degré en moins ? (pente = covariance / variance, jours ouvrés sous 15 °C) |
+| `mix_mensuel` | Production par filière, part bas carbone et CO2, par mois |
+| `profil_horaire` | Consommation moyenne par heure, selon la saison et semaine / week-end |
+| `erreur_prevision` | Erreur moyenne des prévisions RTE J et J-1 |
+| `echanges_mensuels` | Ventes et achats avec chaque voisin (positif = la France vend) |
+| `couverture_regionale` | Production / consommation de chaque région, par an |
+| `eolien_vent` | Production éolienne selon le vent mesuré |
+| `ecowatt_jours` | Jours d'alerte Ecowatt avec la consommation et la température du jour |
+| `indicateurs` | Périodes couvertes et volumes traités |
+
+Les dates sont en UTC dans `/silver`. Les « jours » et « heures de la journée » de `/gold` sont en heure de Paris.
+
+### Temps réel
+
+`03_streaming.py` (service `streaming`) lit les deux topics Kafka toutes les minutes et écrit dans HDFS :
+
+| Sortie | Contenu |
+|--------|---------|
+| `/streaming/national` | Chaque mesure + production totale, part bas carbone, écart à la prévision, alertes (écart > 3 %, CO2 > 50 g/kWh) |
+| `/streaming/regional` | Chaque mesure régionale + taux de couverture |
+| `/streaming/regional_horaire` | Moyenne par région et par heure (fenêtre d'1 h, watermark d'1 h) |
+| `/streaming/_checkpoints` | Position dans Kafka, pour reprendre après un redémarrage |
+
+## Le tableau de bord
+
+http://localhost:8501, 7 onglets : vue d'ensemble, météo et consommation, mix et CO2, régions,
+habitudes et prévisions, échanges et Ecowatt, temps réel. Chaque graphique a un « Voir les données ».
+L'habillage (palette rose / bordeaux, illustrations dessinées en SVG, animations) est dans `dashboard/style.py`,
+le thème Streamlit dans `dashboard/.streamlit/config.toml`. Aucune image n'est téléchargée : tout marche hors ligne
+(seules les polices viennent de Google Fonts, avec une police de secours sinon).
+
+Après un nouveau `lancer_batch.sh`, le tableau de bord garde ses données en cache 1 heure :
+menu ⋮ → *Clear cache* pour les recharger tout de suite.
+

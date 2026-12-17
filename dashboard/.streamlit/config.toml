@@ -1,0 +1,11 @@
+# Thème du tableau de bord (rose / bordeaux). Lu par Streamlit dans le dossier où il est lancé.
+[theme]
+base = "light"
+primaryColor = "#b0305c"
+backgroundColor = "#fff6f9"
+secondaryBackgroundColor = "#fde4ec"
+textColor = "#3a1422"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false
