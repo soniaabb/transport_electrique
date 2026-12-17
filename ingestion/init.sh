@@ -1,10 +1,9 @@
 #!/bin/bash
-# Ingestion : télécharge les données brutes, puis les copie dans HDFS.
 
 ODRE=https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets
 METEO=https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/BASE/HOR
 
-# Télécharge l'adresse $1 dans le fichier $2, sauf si le fichier est déjà là
+
 telecharger() {
   if [ ! -f "$2" ]; then
     echo "Téléchargement de $2"
